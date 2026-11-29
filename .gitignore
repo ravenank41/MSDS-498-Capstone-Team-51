@@ -1,0 +1,153 @@
+# ==========================================
+# PYTHON & JUPYTER NOTEBOOK CACHES
+# ==========================================
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+share/python-wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+.pytest_cache/
+
+# Jupyter Notebook checkpoints & local execution caches
+.ipynb_checkpoints/
+*.ipynb_checkpoints/
+ipython_history*
+
+# ==========================================
+# R ENVIRONMENT & CACHES
+# ==========================================
+.Rhistory
+.RData
+.Ruserdata
+*.Rproj.user/
+.Rproj.user*
+.RDataTmp
+
+# ==========================================
+# DATA LAKE, SCRAPING, ARCHIVES & FIGURES
+# ==========================================
+# Ignore local Basketball-Reference raw HTML caches and scrapings
+data/bbref_cache/
+*.html
+*.htm
+data/raw/*.csv
+
+# Ignore superseded archived projection files
+data/archive/
+
+# Ignore generated notebook charts (reproducible via Team51_Connected_Pipeline_v10.ipynb)
+data/model_outputs/figures/
+figures_section9/
+figures_section10/
+
+# Optional: uncomment both lines below to exclude secondary diagnostic backtest CSVs
+# while keeping v10_decision_backtest.csv tracked for DuckDB
+data/model_outputs/backtests/*
+!data/model_outputs/backtests/v10_decision_backtest.csv
+
+# ==========================================
+# RAG VECTOR DATABASES & LOCAL EMBEDDINGS
+# ==========================================
+# Reproducible via src/rag/build_vector_index.py
+chroma_db/
+data/chroma_db/
+faiss_index/
+*.sqlite
+*.sqlite3
+
+# ==========================================
+# LOCAL DATABASES & PERSISTENCE
+# ==========================================
+# Reproducible via src/warehouse/build_star_schema.py & load_jerseys.py
+database/
+*.db
+*.duckdb*
+*.wal
+*.tmp/
+.tmp/
+
+# ==========================================
+# ENVIRONMENT VARIABLES & SECRETS
+# ==========================================
+# Protect API keys (keep .env.example tracked for teammate onboarding)
+.env
+.env.*
+!.env.example
+
+# Virtual environments
+.venv/
+env/
+venv/
+ENV/
+env.bak/
+venv.bak/
+
+# ==========================================
+# LOGS, TEMP & DOC EXPORT STAGING
+# ==========================================
+# Ignore RAG token/cost audit logs (logs/rag_usage.jsonl) and temp files
+logs/
+*.log
+*.jsonl
+tmp/
+temp/
+
+# Ignore local Gemini Notebook / NotebookLM export bundles & helper scripts
+docs_export/
+export_code_for_docs.py
+export_schema_for_docs.py
+
+# ==========================================
+# OPERATING SYSTEM JUNKS
+# ==========================================
+# macOS
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+
+# Windows
+Thumbs.db
+Thumbs.db:encryptable
+ehthumbs.db
+ehthumbs_db.db
+Desktop.ini
+desktop.ini
+$RECYCLE.BIN/
+
+# Linux
+*~
+.fuse_hidden*
+.directory
+.Trash-*
+.nfs*
+
+# ==========================================
+# IDE & TEXT EDITOR CONFIGURATIONS
+# ==========================================
+# VS Code (ignore local interpreter/path settings)
+.vscode/
+
+# PyCharm / IntelliJ
+.idea/
+*.iml
+*.iws
+out/
