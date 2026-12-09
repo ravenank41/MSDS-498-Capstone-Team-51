@@ -186,6 +186,42 @@ load_warehouse <- function(db_path) {
   jersey_col  <- if (has_jerseys) "dj.jersey_number AS jersey," else "CAST(NULL AS VARCHAR) AS jersey,"
   jersey_join <- if (has_jerseys) "LEFT JOIN dim_player_jerseys dj USING (player_id)" else ""
 
+  # Inspect fact_player_season columns so per-game counting stats resolve safely
+  fps_cols <- DBI::dbGetQuery(con, "
+    SELECT column_name
+    FROM information_schema.columns
+    WHERE table_name = 'fact_player_season'
+  ")$column_name
+  fps_lower <- tolower(fps_cols)
+
+  pick_fps_col <- function(candidates, alias, fallback_regex = NULL) {
+    for (cand in candidates) {
+      idx <- match(tolower(cand), fps_lower)
+      if (!is.na(idx)) {
+        return(sprintf('f."%s" AS %s', fps_cols[idx], alias))
+      }
+    }
+    if (!is.null(fallback_regex)) {
+      hits <- which(grepl(fallback_regex, fps_lower, perl = TRUE))
+      if (length(hits) > 0) {
+        return(sprintf('f."%s" AS %s', fps_cols[hits[1]], alias))
+      }
+    }
+    sprintf("CAST(NULL AS DOUBLE) AS %s", alias)
+  }
+
+  pg_select_sql <- paste(
+    c(
+      pick_fps_col(c("pg_pts_per_game", "pg_pts", "pts_per_game", "pts_pg", "ppg"), "pts_pg", "^pg_.*pts"),
+      pick_fps_col(c("pg_trb_per_game", "pg_trb", "pg_reb_per_game", "pg_reb", "trb_per_game", "reb_per_game", "trb_pg", "reb_pg", "rpg"), "reb_pg", "^pg_.*(trb|reb)"),
+      pick_fps_col(c("pg_ast_per_game", "pg_ast", "ast_per_game", "ast_pg", "apg"), "ast_pg", "^pg_.*ast"),
+      pick_fps_col(c("pg_stl_per_game", "pg_stl", "stl_per_game", "stl_pg", "spg"), "stl_pg", "^pg_.*stl"),
+      pick_fps_col(c("pg_blk_per_game", "pg_blk", "blk_per_game", "blk_pg", "bpg"), "blk_pg", "^pg_.*blk"),
+      pick_fps_col(c("onoff_2yr_avg", "onoff_clipped", "pbp_plus_minus_net"), "onoff_2yr_avg")
+    ),
+    collapse = ",\n      "
+  )
+
   # Unified active 2026-27 player overview (456 rows) with active-team salary + latest stats
   cc <- DBI::dbGetQuery(con, paste0("
     WITH latest_stats AS (
@@ -270,17 +306,18 @@ load_warehouse <- function(db_path) {
   # Season cap thresholds (2020-2032, actual + 5%/yr projected)
   seasons <- DBI::dbGetQuery(con, "SELECT * FROM dim_season ORDER BY season_id")
 
-  # Historical player seasons (3,494 rows, 2020-2026)
-  psm <- DBI::dbGetQuery(con, "
+  # Historical player seasons (3,494 rows, 2020-2026) with per-game & advanced stats
+  psm <- DBI::dbGetQuery(con, paste0("
     SELECT
       p.player_name AS player,
       f.player_id, f.season_id AS season, f.team_id AS team,
       f.pos, f.age, f.g, f.mp, f.vorp, f.bpm, f.ws, f.usg, f.ts,
+      ", pg_select_sql, ",
       f.salary, f.salary_M, f.cap_pct, f.cap_pct_points
     FROM fact_player_season f
     JOIN dim_player p USING (player_id)
     ORDER BY p.player_name, f.season_id
-  ")
+  "))
 
   # Forward v4.1 aging projections (3,036 rows: 506 players x 2027-2032)
   # proj_wins = proj_vorp * 2.7 (wins above replacement, matches Trade Insights)
@@ -600,6 +637,10 @@ app_css <- paste0(
   .val-bottom-card { flex: 1 1 auto; display: flex; flex-direction: column; }
   .val-bottom-card > .card-body { flex: 1 1 auto; display: flex; flex-direction: column; justify-content: center; }
   .val-bottom-card .shiny-plot-output { flex: 1 1 auto; min-height: 220px; }
+  .val-fill-card { flex: 1 1 auto !important; display: flex; flex-direction: column; }
+  .val-fill-card > .card-body { flex: 1 1 auto !important; display: flex; flex-direction: column; }
+  .val-fill-card .plot-hover-wrap { flex: 1 1 auto !important; display: flex; flex-direction: column; min-height: 360px; }
+  .val-fill-card .shiny-plot-output { flex: 1 1 auto !important; height: 100% !important; min-height: 360px; }
   .slider-card, .slider-card .card-body, #slider_ui { overflow: visible !important; }
   #slider_ui .shiny-input-container { margin-bottom: 0 !important; padding: 0 4px; }
   .sim-players-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; width: 100%; align-items: stretch; }
@@ -609,6 +650,18 @@ app_css <- paste0(
     transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
   }
   .sim-player-item:hover { background-color: #13263E; border-color: #3B6291; transform: translateY(-1px); }
+  .stat-section-hdr {
+    font-size: 0.65rem; font-weight: 700; text-transform: uppercase;
+    letter-spacing: 0.06em; color: #7CC4FA; margin: 2px 0 4px 1px;
+  }
+  .stat-section-hdr + .stat-grid { margin-bottom: 7px; }
+  .stat-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
+  .stat-tile {
+    background: #0B192C; border: 1px solid #1C2F45; border-radius: 6px;
+    padding: 4px 5px; text-align: center;
+  }
+  .stat-lbl { font-size: 0.62rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+  .stat-val { font-size: 0.88rem; font-weight: 700; color: #FFFFFF; line-height: 1.2; margin-top: 1px; }
   .flag-pill {
     display: inline-block; background: #2B1A26; border: 1px solid #C8102E;
     color: #FFB3BE; border-radius: 999px; padding: 2px 8px; font-size: 0.68rem;
@@ -798,15 +851,23 @@ valuation_tab <- nav_panel(
     layout_columns(
       col_widths = c(3, 6, 3),
 
-      # ----- Left Column: Player Profile + Expected Salary ----- #
+      # ----- Left Column: Player Profile + Key Player Stats + Expected Salary ----- #
       div(
         class = "val-col",
         uiOutput("profile_card"),
+        panel_card(
+          div(style = "display:flex; justify-content:space-between; align-items:center; width:100%;",
+              span("Key Player Stats"),
+              span(textOutput("stats_season_badge", inline = TRUE),
+                   style = "font-size:0.72rem; font-weight:600; color:#DCE3EC;")),
+          uiOutput("player_stats_window"),
+          accent = TEAM_BLUE
+        ),
         panel_card("Expected Salary (v10 Fair Value)", uiOutput("expected_salary"),
                    accent = TEAM_RED, class = "val-bottom-card")
       ),
 
-      # ----- Center Column: Slider -> Cap Hit -> Horizontal Similar Players ----- #
+      # ----- Center Column: Slider -> Cap Hit (Fills Space) -> Compact Similar Players ----- #
       div(
         class = "val-col",
         panel_card(
@@ -826,15 +887,15 @@ valuation_tab <- nav_panel(
           div(
             class = "plot-hover-wrap",
             plotOutput(
-              "cap_hit", height = "255px",
+              "cap_hit", height = "100%",
               hover = hoverOpts("cap_hit_hover", delay = 80, delayType = "throttle", nullOutside = TRUE)
             ),
             div(class = "plot-tooltip-host", uiOutput("cap_hit_tooltip"))
           ),
-          accent = TEAM_BLUE
+          accent = TEAM_BLUE,
+          class = "val-fill-card"
         ),
-        panel_card("Similar Players (Click to Inspect)", uiOutput("similar_players"),
-                   class = "val-bottom-card")
+        panel_card("Similar Players (Click to Inspect)", uiOutput("similar_players"))
       ),
 
       # ----- Right Column: Expected Outcomes -> Tax Bracket ----- #
@@ -1241,6 +1302,127 @@ server <- function(input, output, session) {
                    "Model estimates are illustrative, not an official statistic.")
       )
     )
+  })
+
+  # ---------- Valuation Engine: Key Player Stats (Per-Game + Advanced) ---------- #
+  latest_player_stat_row <- reactive({
+    r <- prow()
+    h <- psm %>%
+      filter(player_id == r$player_id) %>%
+      arrange(desc(season), desc(mp))
+    if (nrow(h) > 0) h[1, ] else NULL
+  })
+
+  output$stats_season_badge <- renderText({
+    st <- latest_player_stat_row()
+    if (!is.null(st)) {
+      suffix <- if (st$season < LAST_COMPLETED_YEAR) " (Last Healthy)" else ""
+      paste0(season_label(st$season), suffix)
+    } else {
+      paste0(season_label(FIRST_CONTRACT_YEAR), " Proj.")
+    }
+  })
+
+  output$player_stats_window <- renderUI({
+    r  <- prow()
+    st <- latest_player_stat_row()
+
+    stat_tile <- function(lbl, val, col = "#FFFFFF") {
+      div(
+        class = "stat-tile",
+        div(class = "stat-lbl", lbl),
+        div(class = "stat-val", style = sprintf("color:%s;", col), val)
+      )
+    }
+
+    fmt_num <- function(x, digits = 1, signed = FALSE) {
+      val <- suppressWarnings(as.numeric(x))
+      if (length(val) == 0 || is.na(val)) return("-")
+      fmt <- paste0("%", if (signed) "+" else "", ".", digits, "f")
+      sprintf(fmt, val)
+    }
+
+    fmt_pct <- function(x) {
+      val <- suppressWarnings(as.numeric(x))
+      if (length(val) == 0 || is.na(val)) return("-")
+      if (abs(val) <= 1.5) val <- val * 100
+      sprintf("%.1f%%", val)
+    }
+
+    if (!is.null(st)) {
+      g_val   <- suppressWarnings(as.numeric(st$g))
+      mp_val  <- suppressWarnings(as.numeric(st$mp))
+      mpg_val <- if (!is.na(g_val) && g_val > 0 && !is.na(mp_val)) mp_val / g_val else NA_real_
+
+      vorp_v  <- suppressWarnings(as.numeric(st$vorp))
+      bpm_v   <- suppressWarnings(as.numeric(st$bpm))
+      onoff_v <- suppressWarnings(as.numeric(st$onoff_2yr_avg))
+
+      vorp_col  <- if (!is.na(vorp_v) && vorp_v >= 2.0) "#4CAF50"
+                   else if (!is.na(vorp_v) && vorp_v < 0) "#FF6B6B"
+                   else "#FFFFFF"
+      bpm_col   <- if (!is.na(bpm_v) && bpm_v >= 2.0) "#4CAF50"
+                   else if (!is.na(bpm_v) && bpm_v < 0) "#FF6B6B"
+                   else "#FFFFFF"
+      onoff_col <- if (!is.na(onoff_v) && onoff_v >= 3.0) "#4CAF50"
+                   else if (!is.na(onoff_v) && onoff_v <= -3.0) "#FF6B6B"
+                   else "#FFFFFF"
+
+      sample_col <- if (!is.na(mp_val) && mp_val < 500) "#F58426" else MUTED
+      sample_txt <- if (!is.na(g_val) && !is.na(mp_val)) {
+        base_txt <- sprintf("%d G · %s MP · %s", as.integer(g_val), format(round(mp_val), big.mark = ","), coalesce(st$team, "-"))
+        if (mp_val < 500) paste0(base_txt, " (<500 min)") else base_txt
+      } else ""
+
+      return(tagList(
+        div(class = "stat-section-hdr", "Per Game"),
+        div(
+          class = "stat-grid",
+          stat_tile("PTS", fmt_num(st$pts_pg)),
+          stat_tile("REB", fmt_num(st$reb_pg)),
+          stat_tile("AST", fmt_num(st$ast_pg)),
+          stat_tile("STL", fmt_num(st$stl_pg)),
+          stat_tile("BLK", fmt_num(st$blk_pg)),
+          stat_tile("MPG", fmt_num(mpg_val))
+        ),
+        div(class = "stat-section-hdr", "Advanced"),
+        div(
+          class = "stat-grid",
+          stat_tile("VORP",   fmt_num(vorp_v), vorp_col),
+          stat_tile("BPM",    fmt_num(bpm_v, signed = TRUE), bpm_col),
+          stat_tile("WS",     fmt_num(st$ws)),
+          stat_tile("TS%",    fmt_pct(st$ts)),
+          stat_tile("USG%",   fmt_pct(st$usg)),
+          stat_tile("On/Off", fmt_num(onoff_v, signed = TRUE), onoff_col)
+        ),
+        if (nzchar(sample_txt))
+          div(style = sprintf("color:%s; font-size:.69rem; margin-top:6px; text-align:center;", sample_col),
+              sample_txt)
+      ))
+    }
+
+    # Fallback for players with no prior NBA season in fact_player_season
+    ag <- aging %>% filter(player_id == r$player_id, season == FIRST_CONTRACT_YEAR)
+    if (nrow(ag) > 0) {
+      a <- ag[1, ]
+      return(tagList(
+        div(class = "stat-section-hdr", "Aging v4.1 Projection"),
+        div(
+          class = "stat-grid",
+          stat_tile("Proj VORP", fmt_num(a$proj_vorp), "#7CC4FA"),
+          stat_tile("Proj BPM",  fmt_num(a$proj_bpm, signed = TRUE), "#7CC4FA"),
+          stat_tile("Proj Wins", fmt_num(a$proj_wins), "#7CC4FA"),
+          stat_tile("Proj G",    fmt_num(a$proj_games, digits = 0)),
+          stat_tile("Proj MPG",  fmt_num(a$proj_mpg)),
+          stat_tile("Age",       ifelse(is.na(r$age_now), "-", as.character(r$age_now)))
+        ),
+        div(style = paste0("color:", MUTED, "; font-size:.69rem; margin-top:6px; text-align:center;"),
+            "No prior NBA season in warehouse; showing v4.1 aging baseline.")
+      ))
+    }
+
+    div(style = paste0("color:", MUTED, "; font-size:.78rem; text-align:center; padding:8px;"),
+        "No historical or projected stats available.")
   })
 
   # ---------- Valuation Engine: Expected Salary (v10 + CBA Max Context) ---------- #
